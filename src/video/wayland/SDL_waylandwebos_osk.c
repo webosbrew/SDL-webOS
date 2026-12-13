@@ -149,6 +149,7 @@ static SDL_bool ensureTextModel(SDL_VideoData *waylandData)
     if (osk_data->text_model == NULL) {
         return SDL_FALSE;
     }
+    osk_data->length = 0;
     text_model_add_listener(osk_data->text_model, &osk_text_model_listener, osk_data);
     WAYLAND_wl_display_dispatch_pending(waylandData->display);
     WAYLAND_wl_display_flush(waylandData->display);
@@ -157,27 +158,29 @@ static SDL_bool ensureTextModel(SDL_VideoData *waylandData)
 
 void osk_commit_string(void *data, struct text_model *text_model, uint32_t serial, const char *text)
 {
-    (void) data;
-    (void) text_model;
+    const struct webos_osk_data *osk_data = data;
     (void) serial;
-    SDL_SendKeyboardText(text);
+    if (osk_data->text_model == text_model) {
+        SDL_SendKeyboardText(text);
+    }
 }
 
 void osk_preedit_string(void *data, struct text_model *text_model, uint32_t serial, const char *text, const char *commit) {
-    struct webos_osk_data *osk_data = data;
-    (void) text_model;
+    const struct webos_osk_data *osk_data = data;
     (void) serial;
     (void) commit;
-    if (osk_data->length != 0) {
+    if (osk_data->text_model == text_model && osk_data->length != 0) {
         SDL_SendEditingText(text, 0, (int) SDL_strlen(text));
     }
 }
 
 void osk_delete_surrounding_text(void *data, struct text_model *text_model, uint32_t serial, int32_t index, uint32_t length)
 {
-    (void) data;
-    (void) text_model;
+    const struct webos_osk_data *osk_data = data;
     (void) serial;
+    if (osk_data->text_model != text_model) {
+        return;
+    }
     if ((int32_t) length == -1) {
         SDL_SendKeyboardKey(SDL_PRESSED, SDL_SCANCODE_CLEAR);
         SDL_SendKeyboardKey(SDL_RELEASED, SDL_SCANCODE_CLEAR);
@@ -198,11 +201,12 @@ void osk_cursor_position(void *data, struct text_model *text_model, uint32_t ser
 void osk_preedit_styling(void *data, struct text_model *text_model, uint32_t serial, uint32_t index, uint32_t length, uint32_t style)
 {
     struct webos_osk_data *osk_data = data;
-    (void) text_model;
     (void) serial;
     (void) style;
-    osk_data->index = index;
-    osk_data->length = length;
+    if (osk_data->text_model == text_model) {
+        osk_data->index = index;
+        osk_data->length = length;
+    }
 }
 
 void osk_preedit_cursor(void *data, struct text_model *text_model, uint32_t serial, int32_t index)
@@ -245,6 +249,8 @@ void osk_enter(void *data, struct text_model *text_model, struct wl_surface *sur
     (void) surface;
 }
 
+/* Retiring the panel's text model leaves hardware text input active.
+ * SDL_StopTextInput disables text events when the editing session ends. */
 void osk_leave(void *data, struct text_model *text_model)
 {
     struct webos_osk_data *osk_data = data;
@@ -253,9 +259,6 @@ void osk_leave(void *data, struct text_model *text_model)
     }
     osk_data->state = 0;
     osk_data->text_model = NULL;
-
-    (void)SDL_EventState(SDL_TEXTINPUT, SDL_DISABLE);
-    (void)SDL_EventState(SDL_TEXTEDITING, SDL_DISABLE);
 }
 
 void osk_input_panel_state(void *data, struct text_model *text_model, uint32_t state)
@@ -268,9 +271,6 @@ void osk_input_panel_state(void *data, struct text_model *text_model, uint32_t s
     if (state == 0) {
         text_model_deactivate(text_model, osk_data->seat);
         osk_data->text_model = NULL;
-
-        (void)SDL_EventState(SDL_TEXTINPUT, SDL_DISABLE);
-        (void)SDL_EventState(SDL_TEXTEDITING, SDL_DISABLE);
     }
 }
 
