@@ -1288,9 +1288,20 @@ static SDL_bool keyboard_input_get_text(char text[8], const struct SDL_WaylandIn
     const xkb_keysym_t *syms;
     xkb_keysym_t sym;
 
-    if (!window || window->keyboard_device != input || !input->xkb.state) {
+    if (!window || !input->xkb.state) {
         return SDL_FALSE;
     }
+
+#ifdef SDL_VIDEO_DRIVER_WAYLAND_WEBOS
+    /* Multiple webOS seats can have keyboard focus on the same window. */
+    if (SDL_GetKeyboardFocus() != window->sdlwindow) {
+        return SDL_FALSE;
+    }
+#else
+    if (window->keyboard_device != input) {
+        return SDL_FALSE;
+    }
+#endif
 
     /* TODO: Can this happen? */
     if (WAYLAND_xkb_state_key_get_syms(input->xkb.state, key + 8, &syms) != 1) {
